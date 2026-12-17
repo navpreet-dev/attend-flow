@@ -152,16 +152,23 @@ export function OverviewTimetableCard({
       // Classes only exist inside the teaching period from the uploaded
       // academic calendar. After teaching ends (exams / semester over) the
       // weekly timetable must not keep showing "today's classes".
-      // Same effective teaching-end rule as calculateSubjectScheduleMetrics.
-      const teachingEndDate = calendar
-        ? calendar.teachingEndDate ||
-          (calendar.endDate && calendar.endDate < TEACHING_END_DATE
-            ? calendar.endDate
-            : TEACHING_END_DATE)
-        : undefined;
+      // The API sends one fixed teachingEndDate for everyone, so only trust
+      // it when it falls inside this student's own semester dates. For a
+      // later semester (e.g. Jan-May) it falls before startDate, and then
+      // the calendar's own endDate is the bound, so classes still show.
+      const isDate = (d?: string) => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d));
+      const startDate = isDate(calendar?.startDate) ? calendar!.startDate : undefined;
+      const endDate = isDate(calendar?.endDate) ? calendar!.endDate : undefined;
+      const rawTeachingEnd = calendar?.teachingEndDate || TEACHING_END_DATE;
+      const teachingEndDate =
+        calendar && isDate(rawTeachingEnd) &&
+        (!startDate || rawTeachingEnd >= startDate) &&
+        (!endDate || rawTeachingEnd <= endDate)
+          ? rawTeachingEnd
+          : endDate;
       const outsideSemesterReason =
-        calendar?.startDate && dateStr < calendar.startDate
-          ? `Semester classes start on ${calendar.startDate}.`
+        startDate && dateStr < startDate
+          ? `Semester classes start on ${startDate}.`
           : teachingEndDate && dateStr > teachingEndDate
           ? `Semester classes ended on ${teachingEndDate}.`
           : undefined;
