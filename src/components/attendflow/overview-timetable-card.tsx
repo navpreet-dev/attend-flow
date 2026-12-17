@@ -17,6 +17,7 @@ import type { PlannerState } from "@/lib/academic-planner-client";
 import {
   getStandardDayOfWeek,
   toDateString,
+  TEACHING_END_DATE,
 } from "@/lib/academic-planner";
 import {
   adaptLegacyTimetableEntries,
@@ -56,6 +57,7 @@ interface DayScheduleInfo {
   holidayName?: string;
   isOffDay: boolean;
   offDayReason?: string;
+  outsideSemesterReason?: string;
   classes: ProcessedClassItem[];
 }
 
@@ -147,7 +149,31 @@ export function OverviewTimetableCard({
         day: "numeric",
       });
 
-      if (!hasAnyTimetable || isHoliday || isOffDay) {
+      // Classes only exist inside the teaching period from the uploaded
+      // academic calendar. After teaching ends (exams / semester over) the
+      // weekly timetable must not keep showing "today's classes".
+      // The API sends one fixed teachingEndDate for everyone, so only trust
+      // it when it falls inside this student's own semester dates. For a
+      // later semester (e.g. Jan-May) it falls before startDate, and then
+      // the calendar's own endDate is the bound, so classes still show.
+      const isDate = (d?: string) => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d));
+      const startDate = isDate(calendar?.startDate) ? calendar!.startDate : undefined;
+      const endDate = isDate(calendar?.endDate) ? calendar!.endDate : undefined;
+      const rawTeachingEnd = calendar?.teachingEndDate || TEACHING_END_DATE;
+      const teachingEndDate =
+        calendar && isDate(rawTeachingEnd) &&
+        (!startDate || rawTeachingEnd >= startDate) &&
+        (!endDate || rawTeachingEnd <= endDate)
+          ? rawTeachingEnd
+          : endDate;
+      const outsideSemesterReason =
+        startDate && dateStr < startDate
+          ? `Semester classes start on ${startDate}.`
+          : teachingEndDate && dateStr > teachingEndDate
+          ? `Semester classes ended on ${teachingEndDate}.`
+          : undefined;
+
+      if (!hasAnyTimetable || isHoliday || isOffDay || outsideSemesterReason) {
         return {
           date,
           dateStr,
@@ -157,6 +183,7 @@ export function OverviewTimetableCard({
           holidayName,
           isOffDay,
           offDayReason,
+          outsideSemesterReason,
           classes: [],
         };
       }
@@ -423,7 +450,7 @@ interface DayScheduleCardProps {
 }
 
 function DayScheduleCard({ dayInfo, isToday }: DayScheduleCardProps) {
-  const { dayName, formattedDate, isHoliday, holidayName, isOffDay, offDayReason, classes } = dayInfo;
+  const { dayName, formattedDate, isHoliday, holidayName, isOffDay, offDayReason, outsideSemesterReason, classes } = dayInfo;
 
   return (
     <div className="space-y-2">
@@ -457,8 +484,17 @@ function DayScheduleCard({ dayInfo, isToday }: DayScheduleCardProps) {
         </div>
       </div>
 
-      {/* Holiday state */}
-      {isHoliday ? (
+      {/* Outside teaching period (before semester / after classes ended) */}
+      {outsideSemesterReason ? (
+        <div className="rounded-lg border border-border/60 bg-muted/20 p-3 text-center space-y-0.5">
+          <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-foreground">
+            <CalendarCheck className="h-3.5 w-3.5 text-muted-foreground" />
+            <span>No Classes</span>
+          </div>
+          <p className="text-xs font-medium text-foreground">{outsideSemesterReason}</p>
+          <p className="text-[11px] text-muted-foreground">Based on your uploaded academic calendar.</p>
+        </div>
+      ) : isHoliday ? (
         <div className="rounded-lg border border-border/60 bg-muted/20 p-3 text-center space-y-0.5">
           <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-foreground">
             <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
